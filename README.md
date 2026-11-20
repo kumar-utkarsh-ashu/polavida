@@ -115,3 +115,54 @@ The website is 100% static and ready to deploy to any static hosting service:
 4. **Maintenance**:
    - To update content, edit the text directly in the respective HTML file.
    - Global styling rules, colors, and typography variables can be updated in `assets/css/style.css`.
+
+---
+
+## 7. Engineering Changelog & Implementation Plans (I-M-E-T)
+
+### Version 1.0 — Design Version C (Approved) Architecture & Integration
+- **I (Input)**: Designer review notes, requirements for third design variant `[data-skin="c"]`.
+- **M (Mission)**: Introduce Design Version C (Approved) across 29 HTML pages, configure 3-way toggle switcher (A Faithful, B Immersive, C Approved), implement customized hero layouts, module grids, and visual treatments.
+- **E (Execute)**: Updated `assets/css/style.css`, `assets/js/main.js`, and all 29 HTML pages to integrate `[data-skin="c"]` and switcher.
+- **T (Testing)**: Validated skin toggle persistence via URL query parameter `?v=c` and `localStorage`, verified desktop layouts.
+
+### Version 2.0 — Task 1: Homepage Header & Nav Menu Fix in Design C
+- **I (Input)**:
+  - User report and screenshots: `media_1795152932216_33970637.png` (Image 1: Courses page in Design C) and `media_1795152932216_eb5fa6eb.png` (Image 2: Broken homepage header after clicking logo).
+  - Source files: `assets/css/style.css`, `assets/js/main.js`, `index.html`, `courses.html`.
+- **M (Mission)**:
+  1. Resolve scroll persistence and premature header `.scrolled` state: When navigating from `courses.html` to `index.html` via the brand logo, guarantee instantaneous reset to `(0, 0)` top scroll, rendering the transparent hero header.
+  2. Harmonize scrolled header styles in Design B and C: Fix the sticky header transition so when `window.scrollY` advances past the announcement bar and hero threshold, the solid header has proper height, vertical centering, background opacity, and clean text contrast without clipping or overlapping the hero content.
+  3. Fix desktop nav wrap: Prevent `.hdr` flex items from breaking or wrapping between 1180px and 1300px by optimizing nav padding, font sizes, and gap.
+  4. Dynamic `--hh` calculation: Ensure `--hh` updates on resize and scroll transitions so `main` negative margin matches exact rendered header dimensions.
+- **E (Execute)**:
+  - In `assets/js/main.js`: Attach explicit logo click handlers and scroll restoration reset to force `window.scrollTo(0, 0)` on brand logo navigation. Adjust `onScroll()` threshold to trigger after the announcement bar is passed (`> 38px`), ensuring header never enters scrolled state while the top bar is still partially visible.
+  - In `assets/css/style.css`: Ensure `.site-header.scrolled` in Design B & C provides a complete, polished solid background container enclosing all nav items with proper vertical padding (`padding: 14px 0`), preventing any elements from hanging out or overlapping hero backgrounds. Ensure contrast rules for `.nav > a`, `.logo`, and `.dd > button` are strictly enforced.
+- **T (Testing)**:
+  - Headless Chrome CDP verification: Navigate `courses.html?v=c` -> scroll 300px -> click `.logo` -> verify `index.html?v=c` renders at `scrollY: 0` with transparent header, gold logo, and cream nav text.
+  - Test scroll positions at 0px, 20px, 40px, 100px, 300px across viewports 1200px, 1280px, 1440px.
+  - Capture verification screenshots and verify pixel colors.
+
+### Version 3.0 — Task 2: Mobile Responsiveness Across All 3 Designs (A, B, C)
+- **I (Input)**: Mobile viewports (375px, 390px, 414px, 768px, 1024px) across Design A (Faithful), Design B (Immersive), and Design C (Approved).
+- **M (Mission)**: Full audit and remediation of mobile responsiveness:
+  1. Header & Mobile Menu: Logo size, hamburger menu button, `.mobile-panel` drawer slide-in, language switcher, and cart counters.
+  2. Hero & Typography: Ensure headings clamp cleanly without overflowing small screens, button rows wrap nicely, and hero photos maintain proper aspect ratios.
+  3. Bento Grids & Cards: Fix grid columns, date callouts, and training module rows to stack gracefully on mobile.
+  4. Floating Design Switcher: Ensure the floating switcher (`.skin-switch`) is compact, usable, and non-blocking on small mobile screens.
+- **E (Execute)**: Update `assets/css/style.css` and `assets/js/main.js` with responsive layout rules and touch handling.
+- **T (Testing)**: Headless Chrome CDP tests across 375px, 414px, 768px for all 3 designs (`?v=a`, `?v=b`, `?v=c`), capturing full-page screenshots to verify layout integrity.
+
+### Version 4.0 — Mobile Drawer Navigation Polish & Contrast Optimization
+- **I (Input)**: Visual review of mobile drawer snapshot (`/tmp/mobile_index_open_c.png`) at 375px device metrics.
+- **M (Mission)**:
+  1. Header background when mobile menu is active: When `body.menu-open` is engaged at `scrollY == 0`, `.site-header` must transition to solid cream (`var(--cream)`) with `1px solid var(--sand)` border, providing a crisp solid background for the dark wine menu toggle, user icon, and cart icon.
+  2. Mobile drawer primary CTA contrast: Ensure `.mobile-panel .btn.btn-primary` renders with cream text (`#FAF3EC`), terracotta background (`#A9492F`), and centered alignment.
+  3. Floating skin switcher visibility during menu interaction: Hide `.skin-switch` when `body.menu-open` is active (`display: none !important`) so the design toggle never obstructs navigation links or touch gestures.
+- **E (Execute)**:
+  - Update `assets/css/style.css` to add `:not(.menu-open)` guard on transparent hero header rules.
+  - Apply high-contrast typography and button styles to `.mobile-panel .btn`.
+  - Add `body.menu-open .skin-switch { display: none !important; }`.
+- **T (Testing)**:
+  - Re-run headless Chrome CDP mobile test suite across Designs A, B, and C.
+  - Capture new screenshots of closed and open menu states to verify high contrast and seamless visual flow.

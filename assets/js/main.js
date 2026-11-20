@@ -13,15 +13,21 @@
   function toast(msg) { if (!toastEl) return; toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(tt); tt = setTimeout(function () { toastEl.classList.remove('show'); }, 3400); }
   window.pvToast = toast;
 
-  /* ---------- design switch (A / B) ---------- */
-  function skin() { return html.getAttribute('data-skin') === 'b' ? 'b' : 'a'; }
+  /* ---------- design switch (A / B / C) ---------- */
+  if ('scrollRestoration' in history) {
+    history.scrollRestoration = 'manual';
+  }
+  function skin() {
+    var s = html.getAttribute('data-skin');
+    return (s === 'b' || s === 'c') ? s : 'a';
+  }
   function tagLinks() {
     var v = skin();
     document.querySelectorAll('a[href]').forEach(function (a) {
       var h = a.getAttribute('href');
       if (!h || /^(https?:|mailto:|tel:|#|javascript:)/.test(h) || !/\.html/.test(h)) return;
       var hash = '', i = h.indexOf('#'); if (i > -1) { hash = h.slice(i); h = h.slice(0, i); }
-      h = h.replace(/([?&])v=[ab]&?/, '$1').replace(/[?&]$/, '');
+      h = h.replace(/([?&])v=[abc]&?/, '$1').replace(/[?&]$/, '');
       a.setAttribute('href', h + (h.indexOf('?') > -1 ? '&' : '?') + 'v=' + v + hash);
     });
   }
@@ -33,21 +39,56 @@
       try { var u = new URL(location.href); u.searchParams.set('v', v); history.replaceState(null, '', u); } catch (e) {}
       window.dispatchEvent(new Event('resize'));
       html.classList.remove('switching');
-      if (announce) toast(v === 'b' ? 'Design B · Immersive' : 'Design A · Faithful');
+      if (announce) {
+        var labels = { a: 'Design A · Faithful', b: 'Design B · Immersive', c: 'Design C · Approved' };
+        toast(labels[v] || ('Design ' + v.toUpperCase()));
+      }
     }, 160);
   }
   document.querySelectorAll('.skin-switch button').forEach(function (b) {
     b.setAttribute('aria-pressed', String(b.dataset.skin === skin()));
-    b.addEventListener('click', function () { if (b.dataset.skin !== skin()) setSkin(b.dataset.skin, true); });
+    b.addEventListener('click', function (e) {
+      e.preventDefault();
+      var targetSkin = b.getAttribute('data-skin');
+      if (targetSkin && targetSkin !== skin()) {
+        setSkin(targetSkin, true);
+      }
+    });
   });
   tagLinks();
 
   /* ---------- header ---------- */
   var header = document.querySelector('.site-header');
-  function setHdr() { html.style.setProperty('--hdr-h', header.getBoundingClientRect().bottom + 'px'); html.style.setProperty('--hh', header.offsetHeight + 'px'); }
-  function onScroll() { header.classList.toggle('scrolled', window.scrollY > 10); if (document.body.classList.contains('menu-open')) setHdr(); }
+  var announceEl = document.querySelector('.announce');
+  function setHdr() {
+    if (!header) return;
+    html.style.setProperty('--hdr-h', header.getBoundingClientRect().bottom + 'px');
+    html.style.setProperty('--hh', header.offsetHeight + 'px');
+  }
+  function onScroll() {
+    if (!header) return;
+    var threshold = announceEl ? Math.max(20, announceEl.offsetHeight) : 20;
+    var wasScrolled = header.classList.contains('scrolled');
+    var isScrolled = window.scrollY > threshold;
+    header.classList.toggle('scrolled', isScrolled);
+    if (wasScrolled !== isScrolled || document.body.classList.contains('menu-open')) {
+      setHdr();
+    }
+  }
   window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', setHdr); setHdr(); onScroll();
+  window.addEventListener('resize', function () { setHdr(); onScroll(); });
+  setHdr();
+  onScroll();
+
+  /* Ensure clicking brand logo resets scroll to top on homepage */
+  document.querySelectorAll('a.logo').forEach(function (a) {
+    a.addEventListener('click', function () {
+      var h = a.getAttribute('href') || '';
+      if (h.indexOf('index.html') !== -1 || h === '/' || h === '' || h.charAt(0) === '#') {
+        try { window.scrollTo(0, 0); } catch (e) {}
+      }
+    });
+  });
 
   var dds = document.querySelectorAll('.dd, .lang');
   function closeAll(except) { dds.forEach(function (d) { if (d !== except) { d.classList.remove('open'); var b = d.querySelector('button'); if (b) b.setAttribute('aria-expanded', 'false'); } }); }
@@ -182,13 +223,31 @@
     var x0 = null;
     sl.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
     sl.addEventListener('touchend', function (e) { if (x0 === null) return; var dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) { go(i + (dx < 0 ? 1 : -1)); restart(); } x0 = null; });
-    var ms = parseInt(sl.getAttribute('data-interval'), 10) || 6000;
-    function start() { if (reduce || timer) return; timer = setInterval(function () { if (!hover && !document.hidden) go(i + 1); }, ms); }
+    function getInterval() {
+      var baseMs = parseInt(sl.getAttribute('data-interval'), 10) || 6000;
+      if (baseMs === 0) return 0;
+      if (skin() === 'c') {
+        var cAttr = sl.getAttribute('data-interval-c');
+        if (cAttr) return parseInt(cAttr, 10);
+        return Math.round(baseMs * 0.7);
+      }
+      return baseMs;
+    }
+    function start() {
+      if (reduce || timer) return;
+      var ms = getInterval();
+      if (!ms || ms <= 0) return;
+      timer = setInterval(function () { if (!hover && !document.hidden) go(i + 1); }, ms);
+    }
     function stop() { clearInterval(timer); timer = null; }
     function restart() { stop(); start(); }
-    sec.addEventListener('mouseenter', function () { hover = true; }); sec.addEventListener('mouseleave', function () { hover = false; });
-    sec.addEventListener('focusin', function () { hover = true; }); sec.addEventListener('focusout', function () { hover = false; });
-    window.addEventListener('resize', function () { go(Math.min(i, max())); });
+    slides.forEach(function (slide) {
+      slide.addEventListener('mouseenter', function () { hover = true; });
+      slide.addEventListener('mouseleave', function () { hover = false; });
+      slide.addEventListener('focusin', function () { hover = true; });
+      slide.addEventListener('focusout', function () { hover = false; });
+    });
+    window.addEventListener('resize', function () { go(Math.min(i, max())); restart(); });
     go(0); start();
   });
 
@@ -204,14 +263,6 @@
     setTimeout(function () { if (!document.querySelector('[data-r].in')) revealAll(); }, 2500);
     rv.forEach(function (el) { if (!el.classList.contains('in')) io.observe(el); });
     window.addEventListener('beforeprint', function () { rv.forEach(function (el) { el.classList.add('in'); }); });
-  }
-  var heroImg = document.querySelector('.hero-media');
-  if (heroImg && !reduce) {
-    var ticking = false;
-    window.addEventListener('scroll', function () {
-      if (ticking) return; ticking = true;
-      requestAnimationFrame(function () { var y = window.scrollY; if (y < 900) heroImg.style.transform = 'translateY(' + (y * 0.18) + 'px)'; ticking = false; });
-    }, { passive: true });
   }
 
   /* ---------- prototype links and forms ---------- */
@@ -317,19 +368,22 @@
     });
   });
 
-  /* ---------- global video player modal ---------- */
+    /* ---------- global video player modal & testimonial expander ---------- */
   (function () {
-    var vModal = document.createElement('div');
-    vModal.className = 'lb video-modal';
-    vModal.setAttribute('role', 'dialog');
-    vModal.setAttribute('aria-label', 'Video Player');
-    vModal.hidden = true;
-    vModal.innerHTML = '<button class="lb-x" type="button" aria-label="Close video">&times;</button>' +
-      '<div class="vmodal-wrap">' +
-      '<video controls preload="metadata" playsinline class="vmodal-video"></video>' +
-      '<div class="vmodal-cap"></div>' +
-      '</div>';
-    document.body.appendChild(vModal);
+    var vModal = document.querySelector('.video-modal');
+    if (!vModal) {
+      vModal = document.createElement('div');
+      vModal.className = 'lb video-modal';
+      vModal.setAttribute('role', 'dialog');
+      vModal.setAttribute('aria-label', 'Video Player');
+      vModal.hidden = true;
+      vModal.innerHTML = '<button class="lb-x" type="button" aria-label="Close video">&times;</button>' +
+        '<div class="vmodal-wrap">' +
+        '<video controls preload="metadata" playsinline class="vmodal-video"></video>' +
+        '<div class="vmodal-cap"></div>' +
+        '</div>';
+      document.body.appendChild(vModal);
+    }
 
     var video = vModal.querySelector('.vmodal-video');
     var cap = vModal.querySelector('.vmodal-cap');
@@ -340,13 +394,34 @@
       'assets/video/testimonial-3.mp4'
     ];
 
-    function openVideo(src, title) {
+    function openVideo(src, title, currentTime, isPaused) {
       video.src = src;
-      cap.textContent = title || '';
+      if (cap) cap.textContent = title || '';
       vModal.hidden = false;
+      vModal.classList.add('open');
       document.body.style.overflow = 'hidden';
-      setTimeout(function () { vModal.classList.add('open'); }, 10);
-      video.play().catch(function () {});
+
+      // Blur the page content behind the modal
+      var mainEl = document.getElementById('main');
+      var hdrEl = document.querySelector('.site-header');
+      var footEl = document.querySelector('.foot');
+      if (mainEl) mainEl.classList.add('video-modal-blur');
+      if (hdrEl) hdrEl.classList.add('video-modal-blur');
+      if (footEl) footEl.classList.add('video-modal-blur');
+      
+      video.onloadedmetadata = function () {
+        if (currentTime) video.currentTime = currentTime;
+        if (!isPaused) {
+          video.play().catch(function () {});
+        }
+      };
+      // In case metadata is already loaded
+      if (currentTime && video.readyState >= 1) {
+        video.currentTime = currentTime;
+      }
+      if (!isPaused) {
+        video.play().catch(function () {});
+      }
     }
 
     function closeVideo() {
@@ -355,10 +430,19 @@
       video.src = '';
       vModal.classList.remove('open');
       document.body.style.overflow = '';
+
+      var mainEl = document.getElementById('main');
+      var hdrEl = document.querySelector('.site-header');
+      var footEl = document.querySelector('.foot');
+      if (mainEl) mainEl.classList.remove('video-modal-blur');
+      if (hdrEl) hdrEl.classList.remove('video-modal-blur');
+      if (footEl) footEl.classList.remove('video-modal-blur');
+
       setTimeout(function () { vModal.hidden = true; }, 250);
     }
 
-    vModal.querySelector('.lb-x').addEventListener('click', closeVideo);
+    var xBtn = vModal.querySelector('.lb-x');
+    if (xBtn) xBtn.addEventListener('click', closeVideo);
     vModal.addEventListener('click', function (e) {
       if (e.target === vModal) closeVideo();
     });
@@ -390,7 +474,63 @@
         openVideo(videoSrc, title);
       });
     });
+
+    // Attach custom expand button and fullscreen listeners to all testimonial video containers
+    document.querySelectorAll('.video-card .video-container').forEach(function (container) {
+      var v = container.querySelector('video');
+      if (!v) return;
+
+      // Add custom expand button
+      if (!container.querySelector('.video-expand-btn')) {
+        var expandBtn = document.createElement('button');
+        expandBtn.type = 'button';
+        expandBtn.className = 'video-expand-btn';
+        expandBtn.setAttribute('aria-label', 'Expand Video');
+        expandBtn.title = 'Expand Video';
+        expandBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+        container.appendChild(expandBtn);
+
+        expandBtn.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var src = v.currentSrc || (v.querySelector('source') ? v.querySelector('source').src : v.src);
+          var title = v.closest('.video-card') ? (v.closest('.video-card').querySelector('.video-name') ? v.closest('.video-card').querySelector('.video-name').textContent.trim() : '') : '';
+          var curr = v.currentTime;
+          var paused = v.paused;
+          v.pause();
+          openVideo(src, title, curr, paused);
+        });
+      }
+
+      // Intercept browser native fullscreen toggle
+      var onFsChange = function () {
+        var isFs = document.fullscreenElement === v || 
+                   document.webkitFullscreenElement === v || 
+                   document.mozFullScreenElement === v || 
+                   document.msFullscreenElement === v;
+        if (isFs) {
+          var src = v.currentSrc || (v.querySelector('source') ? v.querySelector('source').src : v.src);
+          var title = v.closest('.video-card') ? (v.closest('.video-card').querySelector('.video-name') ? v.closest('.video-card').querySelector('.video-name').textContent.trim() : '') : '';
+          var curr = v.currentTime;
+          var paused = v.paused;
+          v.pause();
+          openVideo(src, title, curr, paused);
+          if (document.exitFullscreen) {
+            document.exitFullscreen().catch(function () {});
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+        }
+      };
+
+      v.addEventListener('fullscreenchange', onFsChange);
+      v.addEventListener('webkitfullscreenchange', onFsChange);
+      v.addEventListener('mozfullscreenchange', onFsChange);
+      v.addEventListener('MSFullscreenChange', onFsChange);
+    });
+
   })();
+
 
   document.querySelectorAll('.video-container video').forEach(function (v) {
     v.addEventListener('play', function () {
@@ -398,5 +538,165 @@
       if (s && s._pause) s._pause();
     });
   });
+
+
+  /* ---------- booking event selection switcher ---------- */
+  (function initBookingSelection() {
+    var eventRadios = document.querySelectorAll('input[type="radio"][name="event"]');
+    var summary = document.querySelector('.cart .summary, .summary');
+    if (!eventRadios.length || !summary) return;
+
+    var titleEl = summary.querySelector('.sel-event-title') || summary.querySelector('h3.h3');
+    var subEl = summary.querySelector('.sel-event-sub') || (titleEl ? titleEl.nextElementSibling : null);
+    var rows = summary.querySelectorAll('.row');
+    var priceEl = summary.querySelector('.sel-event-price') || (rows[0] ? rows[0].lastElementChild : null);
+    var depositEl = summary.querySelector('.sel-event-deposit') || (rows[1] ? rows[1].lastElementChild : null);
+    var noteEl = summary.querySelector('.sel-event-note');
+
+    var eventMap = {
+      'womens-retreat': {
+        title: "Women's Retreat",
+        sub: 'RETREAT · <span class="todo">[DATES]</span> · Awakening Presence, Joy &amp; Sacred Connection',
+        price: '€ 350',
+        deposit: '€ 200',
+        note: 'Payment: Bank transfer, Credit Card, or PayPal – balance due 3 weeks before start.'
+      },
+      'couples-retreat': {
+        title: 'Tantra for Couples Retreat',
+        sub: 'RETREAT · <span class="todo">[DATES]</span> · Deepening Intimacy, Embodiment &amp; Sacred Polarity',
+        price: '€ 650',
+        deposit: '€ 300',
+        note: 'Payment: Bank transfer, Credit Card, or PayPal – balance due 3 weeks before start.'
+      },
+      'mens-retreat': {
+        title: "Men's Retreat",
+        sub: 'RETREAT · <span class="todo">[DATES]</span> · Embodiment, Purpose &amp; Conscious Masculinity',
+        price: '€ 350',
+        deposit: '€ 200',
+        note: 'Payment: Bank transfer, Credit Card, or PayPal – balance due 3 weeks before start.'
+      },
+      'forall-retreat': {
+        title: 'Tantra for All Retreat',
+        sub: 'RETREAT · <span class="todo">[DATES]</span> · Awakened Intimacy, Polarity &amp; Community',
+        price: '€ 350',
+        deposit: '€ 200',
+        note: 'Payment: Bank transfer, Credit Card, or PayPal – balance due 3 weeks before start.'
+      },
+      'foundations': {
+        title: 'Foundations of Tantra',
+        sub: 'TRAINING · <span class="todo">[DATES]</span> · Foundations &amp; Sacred Touch (Prerequisite)',
+        price: '€ 350',
+        deposit: '€ 150',
+        note: 'Payment: Bank transfer, Credit Card, or PayPal – balance due 3 weeks before start.'
+      },
+      'module-1': {
+        title: 'Module 1 · Tantric Massage',
+        sub: 'TRAINING · <span class="todo">[DATES]</span> · Foundations of Tantric Massage',
+        price: '€ 850',
+        deposit: '€ 300',
+        note: 'Intensive 5-day module · Deposit secures your interview & place upon acceptance.'
+      },
+      'module-2': {
+        title: 'Module 2 · Tantric Bodywork',
+        sub: 'TRAINING · <span class="todo">[DATES]</span> · Transformative Somatic Mastery',
+        price: '€ 850',
+        deposit: '€ 300',
+        note: 'Intensive 5-day module · Deposit secures your interview & place upon acceptance.'
+      },
+      'module-3': {
+        title: 'Module 3 · Genital Massage',
+        sub: 'TRAINING · <span class="todo">[DATES]</span> · Yoni &amp; Lingam Somatics',
+        price: '€ 850',
+        deposit: '€ 300',
+        note: 'Intensive 5-day module · Deposit secures your interview & place upon acceptance.'
+      },
+      'module-4': {
+        title: 'Module 4 · Energy Work',
+        sub: 'TRAINING · <span class="todo">[DATES]</span> · Pranic &amp; Kundalini Activation',
+        price: '€ 850',
+        deposit: '€ 300',
+        note: 'Intensive 5-day module · Deposit secures your interview & place upon acceptance.'
+      },
+      'module-5': {
+        title: 'Module 5 · Coaching &amp; Embodiment',
+        sub: 'TRAINING · <span class="todo">[DATES]</span> · Integration &amp; Client Sessions',
+        price: '€ 850',
+        deposit: '€ 300',
+        note: 'Intensive 5-day module · Deposit secures your interview & place upon acceptance.'
+      },
+      'training': {
+        title: 'Tantra Therapy Training (Full Programme)',
+        sub: 'TRAINING · <span class="todo">[START DATE]</span> · Complete 5-Module Pathway',
+        price: '€ 850 / module',
+        deposit: '€ 300',
+        note: 'Application + Interview Call · Deposit secures your intake upon acceptance.'
+      }
+    };
+
+    function updateSummary(input) {
+      if (!input) return;
+      var val = input.value;
+      var data = eventMap[val];
+
+      if (!data) {
+        var label = input.closest('label');
+        var b = label ? label.querySelector('b') : null;
+        var bText = b ? b.textContent.trim() : '';
+        for (var k in eventMap) {
+          if (eventMap[k].title === bText) {
+            data = eventMap[k];
+            break;
+          }
+        }
+      }
+
+      var title = (input.getAttribute('data-title')) || (data && data.title);
+      var sub = (input.getAttribute('data-sub')) || (data && data.sub);
+      var price = (input.getAttribute('data-price')) || (data && data.price);
+      var deposit = (input.getAttribute('data-deposit')) || (data && data.deposit);
+      var note = (data && data.note) || 'Payment: Bank transfer, Credit Card, or PayPal – balance due 3 weeks before start.';
+
+      if (title && titleEl) titleEl.textContent = title;
+      if (sub && subEl) subEl.innerHTML = sub;
+      if (price && priceEl) priceEl.textContent = price;
+      if (deposit && depositEl) depositEl.textContent = deposit;
+      if (note && noteEl) noteEl.textContent = note;
+    }
+
+    eventRadios.forEach(function (radio) {
+      radio.addEventListener('change', function () {
+        if (radio.checked) updateSummary(radio);
+      });
+      var label = radio.closest('label');
+      if (label) {
+        label.addEventListener('click', function () {
+          radio.checked = true;
+          updateSummary(radio);
+        });
+      }
+    });
+
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var evParam = params.get('event') || params.get('e') || (window.location.hash ? window.location.hash.replace('#', '') : '');
+      if (evParam) {
+        evParam = evParam.toLowerCase();
+        var matched = false;
+        eventRadios.forEach(function (r) {
+          if (matched) return;
+          var v = (r.value || '').toLowerCase();
+          var t = (r.getAttribute('data-title') || '').toLowerCase();
+          if (v.indexOf(evParam) !== -1 || evParam.indexOf(v) !== -1 || t.indexOf(evParam) !== -1) {
+            r.checked = true;
+            updateSummary(r);
+            matched = true;
+          }
+        });
+      }
+    } catch (e) {}
+
+    var checkedRadio = document.querySelector('input[type="radio"][name="event"]:checked');
+    if (checkedRadio) updateSummary(checkedRadio);
+  })();
 
 })();
